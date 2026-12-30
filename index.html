@@ -1,0 +1,134 @@
+<!doctype html>
+<html lang="es"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Adivina el año</title>
+<style>
+body{margin:0;min-height:100vh;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:20px;background:#2b1055;color:#fff;font:20px system-ui,sans-serif;text-align:center;padding:20px;box-sizing:border-box}
+video{width:min(80vw,320px);aspect-ratio:1;object-fit:cover;border:6px solid #ffd23f;border-radius:24px}
+button{font:inherit;font-weight:700;padding:16px 32px;border:0;border-radius:40px;background:#ffd23f;color:#2b1055}
+[hidden]{display:none}
+</style>
+<video id="cam" playsinline muted hidden></video><p id="msg">Cargando…</p><button id="btn" hidden></button>
+<script src="https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.js"></script>
+<script>
+const CLIENT_ID = "55b21e42f2cb4a97b907b5be17a6a3be";
+const SEGUNDOS = 30, VOLUMEN = 0.8;
+const REDIRECT = location.origin + location.pathname;
+const q = new URLSearchParams(location.search);
+const $ = id => document.getElementById(id), msg = $("msg"), btn = $("btn"), cam = $("cam");
+const espera = ms => new Promise(ok => setTimeout(ok, ms));
+let acceso, caduca = 0, player, device, carta, reloj, ocupado = false, ultimo = "";
+
+function boton(texto, fn){ btn.textContent = texto; btn.onclick = fn; btn.hidden = false; }
+
+async function login(){
+  const v = [...crypto.getRandomValues(new Uint8Array(48))].map(b=>b.toString(16).padStart(2,"0")).join("");
+  const h = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(v));
+  const c = btoa(String.fromCharCode(...new Uint8Array(h))).replace(/\+/g,"-").replace(/\//g,"_").replace(/=/g,"");
+  localStorage.setItem("verifier", v);
+  location.href = "https://accounts.spotify.com/authorize?" + new URLSearchParams({
+    client_id:CLIENT_ID, response_type:"code", redirect_uri:REDIRECT,
+    scope:"streaming user-read-email user-read-private user-modify-playback-state user-read-playback-state",
+    code_challenge_method:"S256", code_challenge:c });
+}
+async function pedir(datos){
+  const r = await fetch("https://accounts.spotify.com/api/token", {method:"POST",
+    body:new URLSearchParams({client_id:CLIENT_ID, ...datos})});
+  const j = await r.json();
+  if(!r.ok){ localStorage.removeItem("sdk_refresh"); throw new Error("sesion"); }
+  if(j.refresh_token) localStorage.setItem("sdk_refresh", j.refresh_token);
+  acceso = j.access_token; caduca = Date.now() + (j.expires_in - 60) * 1000;
+}
+async function token(){
+  if(Date.now() > caduca) await pedir({grant_type:"refresh_token", refresh_token:localStorage.getItem("sdk_refresh")});
+  return acceso;
+}
+
+function leer(texto){
+  try{ const u = new URL(texto), id = u.searchParams.get("t");
+    return id ? {id, seg:Number(u.searchParams.get("s") || 0)} : null;
+  } catch { return null; }
+}
+
+async function sonar(){
+  ocupado = true; btn.hidden = true; clearTimeout(reloj);
+  const uri = "spotify:track:" + carta.id, ms = carta.seg * 1000;
+  try{
+    msg.textContent = "Preparando…";
+    await player.pause();
+    await player.setVolume(0);
+    const r = await fetch("https://api.spotify.com/v1/me/player/play?device_id=" + device, {method:"PUT",
+      headers:{Authorization:"Bearer " + await token()}, body:JSON.stringify({uris:[uri], position_ms:ms})});
+    if(!r.ok) throw new Error("Error " + r.status);
+    let listo = false;
+    for(let i=0; i<60 && !listo; i++){
+      await espera(150);
+      const e = await player.getCurrentState();
+      const t = e && e.track_window.current_track;
+      if(!t || e.paused || (t.uri !== uri && t.linked_from?.uri !== uri)) continue;
+      if(e.position < ms - 1000){ await player.seek(ms); await espera(400); }
+      else listo = true;
+    }
+    if(!listo) throw new Error("No arranca");
+    await player.setVolume(VOLUMEN);
+    msg.textContent = "Sonando…";
+    reloj = setTimeout(async()=>{
+      await player.pause();
+      msg.textContent = "¿De qué año es? Enseña la siguiente carta.";
+      boton("Repetir", sonar); ocupado = false;
+    }, SEGUNDOS * 1000);
+  } catch(e){
+    await player.pause();
+    msg.textContent = "No se pudo reproducir (" + e.message + ").";
+    boton("Reintentar", sonar); ocupado = false;
+  }
+}
+
+function mirar(){
+  if(!ocupado && cam.videoWidth){
+    const c = document.createElement("canvas");
+    c.width = cam.videoWidth; c.height = cam.videoHeight;
+    const x = c.getContext("2d", {willReadFrequently:true});
+    x.drawImage(cam, 0, 0);
+    const qr = jsQR(x.getImageData(0,0,c.width,c.height).data, c.width, c.height);
+    const nueva = qr && qr.data !== ultimo && leer(qr.data);
+    if(nueva){ ultimo = qr.data; carta = nueva; sonar(); }
+  }
+  setTimeout(mirar, 250);
+}
+
+async function empezar(){
+  btn.hidden = true;
+  player.activateElement();
+  try{
+    cam.srcObject = await navigator.mediaDevices.getUserMedia({video:{facingMode:"environment"}});
+    cam.hidden = false; await cam.play();
+  } catch { msg.textContent = "Permite el uso de la cámara."; return boton("Reintentar", empezar); }
+  navigator.wakeLock?.request("screen").catch(()=>{});
+  msg.textContent = "Enseña una carta a la cámara.";
+  mirar();
+  if(carta) sonar();
+}
+
+function preparar(){
+  player = new Spotify.Player({name:"Adivina el año", volume:VOLUMEN, getOAuthToken: cb => token().then(cb)});
+  player.addListener("ready", d => { device = d.device_id; msg.textContent = "Todo listo."; boton("Empezar partida", empezar); });
+  for(const tipo of ["initialization_error","authentication_error","account_error"])
+    player.addListener(tipo, e => { msg.textContent = "Spotify: " + e.message; boton("Volver a conectar", login); });
+  player.connect();
+}
+
+(async()=>{
+  if(q.get("t")) sessionStorage.setItem("pendiente", location.href);
+  carta = leer(sessionStorage.getItem("pendiente"));
+  try{
+    if(q.get("code")){
+      await pedir({grant_type:"authorization_code", code:q.get("code"), redirect_uri:REDIRECT, code_verifier:localStorage.getItem("verifier")});
+      history.replaceState(null, "", REDIRECT);
+    } else if(localStorage.getItem("sdk_refresh")) await token();
+    else { msg.textContent = "Conecta tu Spotify Premium (solo la primera vez)."; return boton("Conectar Spotify", login); }
+    window.onSpotifyWebPlaybackSDKReady = preparar;
+    const s = document.createElement("script"); s.src = "https://sdk.scdn.co/spotify-player.js"; document.body.append(s);
+  } catch { msg.textContent = "Hay que volver a conectar Spotify."; boton("Conectar Spotify", login); }
+})();
+</script></html>
