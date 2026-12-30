@@ -2,18 +2,30 @@
 <html lang="es"><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Adivina el año</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;700;900&display=swap">
 <style>
-body{margin:0;min-height:100vh;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:20px;background:#2b1055;color:#fff;font:20px system-ui,sans-serif;text-align:center;padding:20px;box-sizing:border-box}
-video{width:min(80vw,320px);aspect-ratio:1;object-fit:cover;border:6px solid #ffd23f;border-radius:24px}
-button{font:inherit;font-weight:700;padding:16px 32px;border:0;border-radius:40px;background:#ffd23f;color:#2b1055}
+*{box-sizing:border-box}
+body{margin:0;min-height:100dvh;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:18px;padding:80px 24px 32px;background:linear-gradient(#1f3d2b,#121212 55%) fixed #121212;color:#fff;font:16px Figtree,system-ui,sans-serif;text-align:center}
+header{position:fixed;top:0;left:0;right:0;padding:20px 24px;font-weight:900;font-size:20px;text-align:left}
+header span{color:#1ed760}
 [hidden]{display:none!important}
-#disco{width:min(70vw,280px);aspect-ratio:1;border-radius:50%;position:relative;background:conic-gradient(#fff0,#fff3 40deg,#fff0 80deg,#fff0 180deg,#fff3 220deg,#fff0 260deg),repeating-radial-gradient(#111 0 3px,#2a2a2a 4px 5px);animation:girar 1.8s linear infinite;animation-play-state:paused;box-shadow:0 12px 30px #0008}
-#disco::before{content:"♪";position:absolute;inset:32%;border-radius:50%;background:#ffd23f;color:#2b1055;display:grid;place-content:center;font-size:48px}
+video{width:min(82vw,320px);aspect-ratio:1;object-fit:cover;border-radius:12px;background:#282828;box-shadow:0 16px 40px #0009}
+#disco{width:min(72vw,280px);aspect-ratio:1;border-radius:50%;position:relative;background:conic-gradient(#fff0,#fff2 40deg,#fff0 80deg,#fff0 180deg,#fff2 220deg,#fff0 260deg),repeating-radial-gradient(#0a0a0a 0 3px,#222 4px 5px);animation:girar 1.8s linear infinite paused;box-shadow:0 16px 40px #000a}
+#disco::before{content:"?";position:absolute;inset:31%;border-radius:50%;background:#1ed760;color:#000;display:grid;place-content:center;font-size:48px;font-weight:900}
 #disco.girando{animation-play-state:running}
 @keyframes girar{to{transform:rotate(360deg)}}
-#otra{background:#fff}
+#pista{width:min(82vw,320px);height:4px;border-radius:4px;background:#4d4d4d;overflow:hidden}
+#disco[hidden]~#pista{display:none}
+#pista i{display:block;height:100%;width:0;background:#1ed760}
+#disco.girando~#pista i{animation:avanzar 30s linear forwards}
+@keyframes avanzar{to{width:100%}}
+#msg{margin:0;font-size:22px;font-weight:700;max-width:340px}
+button{font:700 16px Figtree,system-ui,sans-serif;width:min(82vw,320px);min-height:52px;border:0;border-radius:50px;background:#1ed760;color:#000}
+button:active{transform:scale(.96)}
+#otra{background:transparent;color:#fff;border:1px solid #878787}
 </style>
-<video id="cam" playsinline muted hidden></video><div id="disco" hidden></div><p id="msg">Cargando…</p><button id="btn" hidden></button><button id="otra" hidden>Escanear otra carta</button>
+<header><span>●</span> Adivina el año</header>
+<video id="cam" playsinline muted hidden></video><div id="disco" hidden></div><div id="pista"><i></i></div><p id="msg">Cargando…</p><button id="btn" hidden></button><button id="otra" hidden>Escanear otra carta</button>
 <script src="https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.js"></script>
 <script>
 const CLIENT_ID = "55b21e42f2cb4a97b907b5be17a6a3be";
