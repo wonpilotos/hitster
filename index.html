@@ -71,11 +71,12 @@ async function sonar(){
     }
     if(!listo) throw new Error("No arranca");
     await player.setVolume(VOLUMEN);
-    msg.textContent = "Sonando…";
+    msg.textContent = "Sonando… (puedes enseñar otra carta)";
+    ocupado = false;
     reloj = setTimeout(async()=>{
       await player.pause();
       msg.textContent = "¿De qué año es? Enseña la siguiente carta.";
-      boton("Repetir", sonar); ocupado = false;
+      boton("Repetir", sonar);
     }, SEGUNDOS * 1000);
   } catch(e){
     await player.pause();
@@ -107,7 +108,6 @@ async function empezar(){
   navigator.wakeLock?.request("screen").catch(()=>{});
   msg.textContent = "Enseña una carta a la cámara.";
   mirar();
-  if(carta) sonar();
 }
 
 function preparar(){
@@ -119,8 +119,8 @@ function preparar(){
 }
 
 (async()=>{
-  if(q.get("t")) sessionStorage.setItem("pendiente", location.href);
-  carta = leer(sessionStorage.getItem("pendiente"));
+  sessionStorage.removeItem("pendiente");
+  if(q.get("t")) history.replaceState(null, "", REDIRECT);
   try{
     if(q.get("code")){
       await pedir({grant_type:"authorization_code", code:q.get("code"), redirect_uri:REDIRECT, code_verifier:localStorage.getItem("verifier")});
