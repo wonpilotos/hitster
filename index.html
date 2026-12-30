@@ -6,18 +6,23 @@
 body{margin:0;min-height:100vh;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:20px;background:#2b1055;color:#fff;font:20px system-ui,sans-serif;text-align:center;padding:20px;box-sizing:border-box}
 video{width:min(80vw,320px);aspect-ratio:1;object-fit:cover;border:6px solid #ffd23f;border-radius:24px}
 button{font:inherit;font-weight:700;padding:16px 32px;border:0;border-radius:40px;background:#ffd23f;color:#2b1055}
-[hidden]{display:none}
+[hidden]{display:none!important}
+#disco{width:min(70vw,280px);aspect-ratio:1;border-radius:50%;position:relative;background:conic-gradient(#fff0,#fff3 40deg,#fff0 80deg,#fff0 180deg,#fff3 220deg,#fff0 260deg),repeating-radial-gradient(#111 0 3px,#2a2a2a 4px 5px);animation:girar 1.8s linear infinite;animation-play-state:paused;box-shadow:0 12px 30px #0008}
+#disco::before{content:"♪";position:absolute;inset:32%;border-radius:50%;background:#ffd23f;color:#2b1055;display:grid;place-content:center;font-size:48px}
+#disco.girando{animation-play-state:running}
+@keyframes girar{to{transform:rotate(360deg)}}
+#otra{background:#fff}
 </style>
-<video id="cam" playsinline muted hidden></video><p id="msg">Cargando…</p><button id="btn" hidden></button>
+<video id="cam" playsinline muted hidden></video><div id="disco" hidden></div><p id="msg">Cargando…</p><button id="btn" hidden></button><button id="otra" hidden>Escanear otra carta</button>
 <script src="https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.js"></script>
 <script>
 const CLIENT_ID = "55b21e42f2cb4a97b907b5be17a6a3be";
 const SEGUNDOS = 30, VOLUMEN = 0.8;
 const REDIRECT = location.origin + location.pathname;
 const q = new URLSearchParams(location.search);
-const $ = id => document.getElementById(id), msg = $("msg"), btn = $("btn"), cam = $("cam");
+const $ = id => document.getElementById(id), msg = $("msg"), btn = $("btn"), cam = $("cam"), disco = $("disco"), otra = $("otra");
 const espera = ms => new Promise(ok => setTimeout(ok, ms));
-let acceso, caduca = 0, player, device, carta, reloj, ocupado = false, ultimo = "";
+let acceso, caduca = 0, player, device, carta, reloj, ocupado = false;
 
 function boton(texto, fn){ btn.textContent = texto; btn.onclick = fn; btn.hidden = false; }
 
@@ -27,7 +32,7 @@ async function login(){
   const c = btoa(String.fromCharCode(...new Uint8Array(h))).replace(/\+/g,"-").replace(/\//g,"_").replace(/=/g,"");
   localStorage.setItem("verifier", v);
   location.href = "https://accounts.spotify.com/authorize?" + new URLSearchParams({
-    client_id:CLIENT_ID, response_type:"code", redirect_uri:REDIRECT,
+    client_id:CLIENT_ID, response_type:"code", show_dialog:"true", redirect_uri:REDIRECT,
     scope:"streaming user-read-email user-read-private user-modify-playback-state user-read-playback-state",
     code_challenge_method:"S256", code_challenge:c });
 }
@@ -51,7 +56,8 @@ function leer(texto){
 }
 
 async function sonar(){
-  ocupado = true; btn.hidden = true; clearTimeout(reloj);
+  ocupado = true; btn.hidden = otra.hidden = true; clearTimeout(reloj);
+  cam.hidden = true; disco.hidden = false; disco.classList.remove("girando");
   const uri = "spotify:track:" + carta.id, ms = carta.seg * 1000;
   try{
     msg.textContent = "Preparando…";
@@ -71,19 +77,27 @@ async function sonar(){
     }
     if(!listo) throw new Error("No arranca");
     await player.setVolume(VOLUMEN);
-    msg.textContent = "Sonando… (puedes enseñar otra carta)";
-    ocupado = false;
+    msg.textContent = "Sonando…";
+    disco.classList.add("girando"); otra.hidden = false;
+    boton("Volver a escuchar", sonar);
     reloj = setTimeout(async()=>{
       await player.pause();
-      msg.textContent = "¿De qué año es? Enseña la siguiente carta.";
-      boton("Repetir", sonar);
+      disco.classList.remove("girando");
+      msg.textContent = "¿De qué año es?";
     }, SEGUNDOS * 1000);
   } catch(e){
     await player.pause();
     msg.textContent = "No se pudo reproducir (" + e.message + ").";
-    boton("Reintentar", sonar); ocupado = false;
+    boton("Reintentar", sonar); otra.hidden = false;
   }
 }
+
+otra.onclick = async()=>{
+  clearTimeout(reloj); await player.pause();
+  disco.hidden = true; btn.hidden = otra.hidden = true; cam.hidden = false;
+  msg.textContent = "Enseña una carta a la cámara.";
+  ocupado = false;
+};
 
 function mirar(){
   if(!ocupado && cam.videoWidth){
@@ -92,8 +106,8 @@ function mirar(){
     const x = c.getContext("2d", {willReadFrequently:true});
     x.drawImage(cam, 0, 0);
     const qr = jsQR(x.getImageData(0,0,c.width,c.height).data, c.width, c.height);
-    const nueva = qr && qr.data !== ultimo && leer(qr.data);
-    if(nueva){ ultimo = qr.data; carta = nueva; sonar(); }
+    const nueva = qr && leer(qr.data);
+    if(nueva){ carta = nueva; sonar(); }
   }
   setTimeout(mirar, 250);
 }
@@ -112,7 +126,12 @@ async function empezar(){
 
 function preparar(){
   player = new Spotify.Player({name:"Adivina el año", volume:VOLUMEN, getOAuthToken: cb => token().then(cb)});
-  player.addListener("ready", d => { device = d.device_id; msg.textContent = "Todo listo."; boton("Empezar partida", empezar); });
+  player.addListener("ready", async d => {
+    device = d.device_id;
+    const yo = await fetch("https://api.spotify.com/v1/me", {headers:{Authorization:"Bearer " + await token()}});
+    if(yo.status === 403){ msg.textContent = "Esta cuenta aún no está invitada. Pide a quien organiza que la añada."; return boton("Entrar con otra cuenta", login); }
+    msg.textContent = "Todo listo."; boton("Empezar partida", empezar);
+  });
   for(const tipo of ["initialization_error","authentication_error","account_error"])
     player.addListener(tipo, e => { msg.textContent = "Spotify: " + e.message; boton("Volver a conectar", login); });
   player.connect();
@@ -126,7 +145,7 @@ function preparar(){
       await pedir({grant_type:"authorization_code", code:q.get("code"), redirect_uri:REDIRECT, code_verifier:localStorage.getItem("verifier")});
       history.replaceState(null, "", REDIRECT);
     } else if(localStorage.getItem("sdk_refresh")) await token();
-    else { msg.textContent = "Conecta tu Spotify Premium (solo la primera vez)."; return boton("Conectar Spotify", login); }
+    else { msg.textContent = "Para jugar, entra con tu cuenta de Spotify Premium. Solo la primera vez."; return boton("Entrar con Spotify", login); }
     window.onSpotifyWebPlaybackSDKReady = preparar;
     const s = document.createElement("script"); s.src = "https://sdk.scdn.co/spotify-player.js"; document.body.append(s);
   } catch { msg.textContent = "Hay que volver a conectar Spotify."; boton("Conectar Spotify", login); }
